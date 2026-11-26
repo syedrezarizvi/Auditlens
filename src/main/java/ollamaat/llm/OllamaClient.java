@@ -27,8 +27,15 @@ public final class OllamaClient implements LlmBackend {
                              long promptTokens, long evalTokens) {}
 
     private final Settings settings;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    // Force HTTP/1.1: Ollama is an HTTP/1.1 server, and Java's default HTTP/2 client can reuse a
+    // pooled connection that Ollama closes between requests, surfacing as a "connection reset"/GOAWAY
+    // that aborts an agent run mid-way. HTTP/1.1 avoids that failure mode.
+    private final HttpClient http = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(10)).build();
     private volatile CompletableFuture<?> inflight;
+    private volatile boolean cancelled;
+    private static final int MAX_ATTEMPTS = 3;
 
     public OllamaClient(Settings settings) { this.settings = settings; }
 
@@ -47,26 +54,64 @@ public final class OllamaClient implements LlmBackend {
     }
 
     private HttpResponse<String> send(HttpRequest r) throws IOException {
-        CompletableFuture<HttpResponse<String>> f = http.sendAsync(r, HttpResponse.BodyHandlers.ofString());
-        inflight = f;
-        try {
-            return f.get();
-        } catch (CancellationException e) {
-            throw new IOException("cancelled");
-        } catch (InterruptedException e) {
-            f.cancel(true);
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted");
-        } catch (ExecutionException e) {
-            Throwable c = e.getCause() == null ? e : e.getCause();
-            throw new IOException("Cannot reach Ollama at " + settings.ollamaUrl() + ": " + c.getMessage(), c);
-        } finally {
-            inflight = null;
+        cancelled = false;
+        IOException last = null;
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            CompletableFuture<HttpResponse<String>> f = http.sendAsync(r, HttpResponse.BodyHandlers.ofString());
+            inflight = f;
+            try {
+                return f.get();
+            } catch (CancellationException e) {
+                throw new IOException("cancelled");
+            } catch (InterruptedException e) {
+                f.cancel(true);
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted");
+            } catch (ExecutionException e) {
+                Throwable c = e.getCause() == null ? e : e.getCause();
+                last = classify(c);
+                // Retry only a dropped/refused connection (the "disconnected mid-run" symptom), not a
+                // genuine request timeout (that would just time out again) or a user cancel.
+                if (attempt < MAX_ATTEMPTS && isTransient(c) && !cancelled && !Thread.currentThread().isInterrupted()) {
+                    try { Thread.sleep(400L * attempt); }
+                    catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw new IOException("interrupted"); }
+                    if (cancelled) throw new IOException("cancelled");
+                    continue;
+                }
+                throw last;
+            } finally {
+                inflight = null;
+            }
         }
+        throw last != null ? last : new IOException("Cannot reach Ollama at " + settings.ollamaUrl());
     }
 
-    /** Aborts the in-flight request, if any. */
+    private IOException classify(Throwable c) {
+        if (c instanceof java.net.http.HttpTimeoutException)
+            return new IOException("Ollama timed out after " + Math.max(5, settings.timeoutSec()) + "s. The model '"
+                    + settings.model() + "' may be slow or still loading - raise the timeout in Settings, or use a smaller model.", c);
+        return new IOException("Cannot reach Ollama at " + settings.ollamaUrl() + ": " + c.getMessage(), c);
+    }
+
+    /** True for connection-level drops worth retrying (reset, closed, EOF, refused), not a request timeout. */
+    private static boolean isTransient(Throwable c) {
+        for (Throwable t = c; t != null; t = t.getCause()) {
+            if (t instanceof java.net.http.HttpTimeoutException) return false;
+            if (t instanceof java.io.EOFException || t instanceof java.net.ConnectException) return true;
+            String m = t.getMessage();
+            if (m != null) {
+                String s = m.toLowerCase();
+                if (s.contains("connection reset") || s.contains("connection closed") || s.contains("connection was closed")
+                        || s.contains("goaway") || s.contains("eof reached") || s.contains("broken pipe")
+                        || s.contains("connection refused") || s.contains("stream was reset")) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Aborts the in-flight request, if any, and stops any pending retry. */
     public void cancel() {
+        cancelled = true;
         CompletableFuture<?> f = inflight;
         if (f != null) f.cancel(true);
     }
