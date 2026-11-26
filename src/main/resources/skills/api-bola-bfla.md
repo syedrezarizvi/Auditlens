@@ -1,0 +1,10 @@
+---
+name: api-bola-bfla
+description: Test REST/GraphQL APIs for OWASP API Top 10 authorization flaws - Broken Object Level (BOLA/IDOR) and Broken Function Level (BFLA) access control.
+---
+1. Inventory the API: list_endpoints with_params=true, focusing on object identifiers in paths and bodies (`/api/.../{id}`, `userId`, `accountId`, `orderId`, `uuid`) and on verbs (GET/POST/PUT/PATCH/DELETE). get_message for representative calls. For GraphQL, load_skill graphql-security first.
+2. BOLA (object level): with a valid session for account A, replay_request each object call substituting B's identifier (sequential, UUID, or encoded). compare_messages against A's own object and against an unauthenticated call. A 200 returning B's object = BOLA. Test every verb - read may be blocked while PUT/DELETE is not.
+3. BFLA (function level): take an administrative or elevated-function call and replay it with a low-privilege session and with no session. Also swap HTTP method (GET->POST, POST->PUT) and try undocumented siblings (`/users/{id}` -> `/admin/users/{id}`, `/export`, `/impersonate`). Success = missing function-level authorization.
+4. Mass-assignment overlap: on write endpoints, add fields the UI never sends (role, owner, verified, price) and check they are honoured - load_skill api-mass-assignment. Check for excessive data exposure where the API returns more fields than the client renders (load_skill sensitive-data-exposure).
+5. ID handling: note whether ids are guessable (sequential/short) or unguessable (random UUID). Unguessable ids are not an authorization control - still report BOLA where authorization is absent, even if ids are hard to guess.
+6. Non-destructive: prefer safe verbs; for DELETE/PUT confirm authorization with a benign change on your own test object, not a victim's. add_finding with both session refs, the identifier changed, and the verb; cross-link to privilege-escalation and attack-chaining-impact. Hand mass data-extraction to the pentester via send_to_repeater rather than enumerating every object.

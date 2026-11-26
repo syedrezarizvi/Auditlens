@@ -1,0 +1,10 @@
+---
+name: oauth-oidc-saml
+description: Review OAuth 2.0 / OIDC / SAML single-sign-on flows for redirect, state, token-validation and federation weaknesses without completing an account takeover.
+---
+1. Map the flow: find the authorization request (list_endpoints, look for `/authorize`, `/oauth`, `/saml`, `/sso`, `response_type`, `client_id`, `redirect_uri`, `SAMLRequest`). get_message for the full request/response and note which flow it is (auth-code, implicit, PKCE, SAML POST).
+2. redirect_uri handling: replay_request varying `redirect_uri` to a different path, subdomain, open-redirect on the same host, and an attacker-style host. compare_messages - if the server redirects (or reflects the value into a Location) to anything other than the exact registered URI, that is the core SSO takeover primitive. Confirm the behaviour only; do not capture a real victim token.
+3. state / nonce / PKCE: check the authorization request includes an unpredictable `state` (CSRF defence) and, for OIDC, `nonce`; for public clients check PKCE `code_challenge` is present and enforced. A missing or unvalidated `state` is a login-CSRF / code-injection signal - confirm the callback accepts a response with a changed/absent state.
+4. Token validation (when a JWT id_token/access_token is visible): load_skill jwt-review for alg-confusion, `none`, weak key and audience/issuer checks. For SAML, flag responses not signed, signatures not validated, or signature-wrapping surface (multiple Assertion/Response elements) - describe, do not forge a working assertion.
+5. Scope and consent: check whether scope can be escalated by editing the request, whether consent is skipped for first-party clients, and whether the token audience (`aud`) can be swapped between clients.
+6. add_finding per weakness with the exact parameter and the chain it enables (e.g. "lax redirect_uri -> auth-code exfiltration -> account takeover"). Cross-link to attack-chaining-impact. Hand the full takeover PoC to the human via send_to_repeater - AuditLens confirms the flaw, the pentester weaponises it.

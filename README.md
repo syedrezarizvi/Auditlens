@@ -26,7 +26,7 @@ by your own Ollama instance, so no engagement data leaves your machine.
 - **Professional reports.** The HTML report has a cover, executive summary, management table, CVSS v3.1 estimates,
   proof-of-concept requests, linked evidence references and remediation guidance with references. The Excel export is a
   single Findings sheet.
-- **36 built-in methodology skills**, including Next.js and React vulnerability testing. You can add your own.
+- **46 built-in methodology skills**, including Next.js and React vulnerability testing. You can add your own.
 - **Auditable:** every tool call, policy verdict and approval decision is recorded in the Burp project.
 
 ## Requirements
@@ -59,7 +59,7 @@ For a full walkthrough, see the [User Guide](docs/USER_GUIDE.md).
 |---|---|
 | [User Guide](docs/USER_GUIDE.md) | Installation, every tab, workflows, reports, troubleshooting |
 | [Architecture](docs/ARCHITECTURE.md) | Packages, data flow, the control layer, the triage pipeline, the report pipeline |
-| [Skills](docs/SKILLS.md) | The 36 built-in skills and how to write your own |
+| [Skills](docs/SKILLS.md) | The 46 built-in skills and how to write your own |
 | [Design notes](docs/DESIGN-BURP-AT-COMPARISON.md) | How AuditLens relates to PortSwigger's Burp AT |
 | [Changelog](CHANGELOG.md) | Notable changes by version |
 | [Contributing](CONTRIBUTING.md) | Build, test and contribution guidelines |

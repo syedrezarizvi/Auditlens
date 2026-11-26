@@ -1,0 +1,10 @@
+---
+name: secrets-credential-hunting
+description: Hunt for exposed secrets, API keys, tokens and internal endpoints in JavaScript bundles, source maps, comments and API responses.
+---
+1. Collect client-side assets: from the site map and list_endpoints, gather every `.js`, `.js.map`, `.json`, config and inline script. get_message for each. Pay special attention to bundles (`main.*.js`, `app.*.js`, `chunk-*.js`) and any `.map` files, which may reconstruct original source.
+2. Pattern-scan the bodies for secret shapes: AWS `AKIA[0-9A-Z]{16}`, Google `AIza[0-9A-Za-z_\-]{35}`, Slack `xox[baprs]-`, Stripe `sk_live_`/`pk_live_`, GitHub `ghp_`/`gho_`, JWTs (`eyJ`), Authorization/Bearer literals, `-----BEGIN ... PRIVATE KEY-----`, and generic `api_key`, `secret`, `password`, `token` assignments.
+3. Validate before alarming: distinguish test/publishable keys (e.g. `pk_test_`, public Google Maps keys scoped by referrer) from live/privileged secrets. A key alone is only a finding if it grants access - note its type and likely scope; do NOT use a found credential to authenticate or call third-party APIs. Hand any live-credential verification to the pentester via send_to_repeater.
+4. Hidden surface: mine JS for internal URLs, `/api/` routes, hostnames, S3 buckets, feature flags and role strings that reveal endpoints not in the site map. Feed these back into content-discovery and recon-mapping as new targets. Check source maps for server paths and developer comments.
+5. Responses, not just scripts: review API/JSON responses for secrets, internal tokens, PII and stack traces leaked beyond what the UI uses (load_skill sensitive-data-exposure). Check error pages and debug endpoints.
+6. add_finding with the asset ref, the redacted secret (show only a prefix/last chars), its type and the access it implies. Severity scales with scope: a live privileged key or private key is high/critical; a referrer-locked public key is informational. Cross-link discovered endpoints to attack-chaining-impact.

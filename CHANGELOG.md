@@ -6,6 +6,9 @@ grouped by the development build they shipped in (`patched-vN`). The newest buil
 ## Unreleased — build 23
 
 ### Added
+- **10 expert red-team methodology skills.** The agent's skill library grows from 36 to 46 built-in skills, adding attacker-mindset methodology: `attack-chaining-impact` (combine findings into end-to-end attack paths and re-rate impact), `account-takeover-flows`, `privilege-escalation`, `api-bola-bfla`, `oauth-oidc-saml`, `mfa-bypass-testing`, `csrf-testing`, `ssrf-cloud-escalation`, `secrets-credential-hunting` and `web-cache-deception`. All are non-destructive: they confirm weaknesses and hand exploitation off to the human tester (`send_to_repeater`), never hijack real accounts, dump data or exfiltrate live credentials.
+
+### Added
 - **CAPTCHA detection (informational).** Passive analysis now notes when an HTML page protects an action with Google reCAPTCHA, hCaptcha, Cloudflare Turnstile or a generic CAPTCHA input. The finding says automated testing of that flow is limited and suggests manual testing with test accounts. AuditLens does not solve, bypass or evade CAPTCHAs.
 
 ### Added

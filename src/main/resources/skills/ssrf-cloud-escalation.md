@@ -1,0 +1,10 @@
+---
+name: ssrf-cloud-escalation
+description: Escalate a confirmed SSRF primitive toward cloud metadata and internal services, reasoning about impact without exfiltrating live credentials.
+---
+1. Start from a confirmed SSRF signal (load_skill open-redirect-ssrf-triage to establish that user input reaches a server-side request). Identify the input: full URL, hostname, path segment, webhook/callback, PDF/image fetcher, or XXE/SSRF-via-parser.
+2. Internal reachability: with the pentester's Collaborator/OOB endpoint or an in-scope internal host they provide, confirm the server initiates the request (DNS/HTTP hit) and whether responses are reflected (in-band) or blind (OOB only). compare_messages for timing/length differences that reveal open internal ports.
+3. Cloud metadata (confirm reachability, do not harvest): describe/attempt the provider endpoints as appropriate - AWS IMDS `169.254.169.254/latest/meta-data/` (and whether IMDSv2 token-gating blocks v1), GCP `metadata.google.internal` with `Metadata-Flavor: Google`, Azure IMDS `169.254.169.254/metadata/instance?api-version=...` with `Metadata:true`. Confirm only that the endpoint is reachable; do NOT retrieve or store IAM credentials/tokens - that is the pentester's authorised step via send_to_repeater.
+4. Filter bypasses to test when a blocklist is present: alternate IP encodings (decimal/octal/hex, `127.0.0.1` vs `0`, `[::]`), DNS rebinding, redirect-to-internal (chain with an open redirect), `@`-host confusion, and unicode/parser-differential hostnames. Keep each attempt a single controlled request.
+5. Internal services beyond metadata: note reachable internal admin panels, databases, caches, or `localhost`-only debug/actuator endpoints that the SSRF exposes. These often turn a medium SSRF into critical RCE/credential access.
+6. add_finding with the SSRF input ref, the reachability proof (OOB hit or timing), the specific internal/metadata target reached, and the escalation path - explicitly as a documented, non-harvested chain. Severity reflects the end state (metadata/credential reach = critical). Cross-link to attack-chaining-impact.

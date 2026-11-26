@@ -1,0 +1,10 @@
+---
+name: attack-chaining-impact
+description: Think like an attacker - combine individual findings into end-to-end attack paths and re-rate impact, instead of reporting isolated low-severity issues.
+---
+1. Inventory what you already have: list_findings and list_endpoints. Group findings by the trust boundary they touch (unauthenticated, authenticated-user, admin, internal/SSRF-reachable) and by the asset they expose (a token, a redirect, an object id, an upload path).
+2. Look for primitives, not just bugs. A reflected value, an open redirect, a predictable id, a verbose error, a writable field, a cached response and a weak cookie flag are each low on their own but are building blocks. note_add each primitive with the exact request ref so a chain can reuse it.
+3. Walk standard chains and check whether each link already exists: open-redirect + OAuth `redirect_uri` -> token theft; IDOR + mass assignment -> privilege escalation; SSRF + cloud metadata -> credential theft; reflected XSS + weak/duplicated session cookie -> account takeover; cache deception + authenticated page -> data disclosure; host-header injection + password reset -> account takeover.
+4. Prove only the links you can confirm non-destructively with replay_request/compare_messages (e.g. the redirect follows attacker input, the id is accessible across accounts). Do NOT execute the final destructive step (do not actually steal a token, move money, or take over an account) - describe it and hand off via send_to_repeater.
+5. Re-rate severity by the chain's end state, not the weakest link: an open redirect that completes an OAuth token-theft chain is high/critical, not low. State the realistic attacker, the pre-conditions, and the business impact.
+6. add_finding for the chain itself: list every constituent ref in order, the single sentence impact ("unauthenticated attacker -> victim account takeover via X then Y"), and mark it the headline finding. Keep the individual primitives as linked sub-findings. Confidence firm only for links you reproduced; call the unproven final step a documented hypothesis.

@@ -34,3 +34,13 @@ subdomain-cors-takeover.md
 websocket-security.md
 xxe-xml-testing.md
 nextjs-react-vulnerabilities.md
+attack-chaining-impact.md
+oauth-oidc-saml.md
+account-takeover-flows.md
+privilege-escalation.md
+api-bola-bfla.md
+secrets-credential-hunting.md
+ssrf-cloud-escalation.md
+csrf-testing.md
+mfa-bypass-testing.md
+web-cache-deception.md
