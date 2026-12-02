@@ -2,12 +2,15 @@ package ollamaat.scan;
 
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.params.HttpParameterType;
+import burp.api.montoya.http.message.params.ParsedHttpParameter;
 import ollamaat.Settings;
 import ollamaat.agent.*;
 import ollamaat.scan.checks.*;
 import ollamaat.tools.Evidence;
 import ollamaat.tools.Throttle;
 
+import java.net.URI;
 import java.util.*;
 import java.util.function.BiConsumer;
 
@@ -49,6 +52,33 @@ public final class ActiveScanEngine {
 
     public void cancel() { RunState rs = current; if (rs != null) { rs.cancelled = true; approvals.cancelRun(rs.runId); } }
 
+    /** Collapses endpoints that are the same scannable surface — same method, scheme/host/path and set of
+     *  testable parameter NAMES (ignoring their values, and ignoring the skip-list) — to a single endpoint. This
+     *  stops a framework that mints a fresh token per link (e.g. Next.js {@code ?_rsc=...}) from appearing as
+     *  dozens of distinct endpoints and exhausting the per-run request budget on re-tests of the same page. */
+    public static List<HttpRequestResponse> dedupe(List<HttpRequestResponse> endpoints, Set<String> skipParams) {
+        List<HttpRequestResponse> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (HttpRequestResponse ep : endpoints)
+            if (seen.add(dedupeKey(ep, skipParams))) out.add(ep);
+        return out;
+    }
+
+    private static String dedupeKey(HttpRequestResponse ep, Set<String> skip) {
+        String method = ep.request().method();
+        String url = ep.request().url();
+        String base;
+        try { URI u = URI.create(url); base = u.getScheme() + "://" + u.getAuthority() + u.getPath(); }
+        catch (RuntimeException e) { return method + " " + url; } // unparseable: don't dedupe it away
+        TreeSet<String> names = new TreeSet<>();
+        for (ParsedHttpParameter p : ep.request().parameters())
+            if (p.type() == HttpParameterType.URL || p.type() == HttpParameterType.BODY) {
+                String n = p.name().toLowerCase(Locale.ROOT);
+                if (!skip.contains(n)) names.add(n);
+            }
+        return method + "|" + base + "|" + String.join(",", names);
+    }
+
     /** Rough worst-case request count, for the pre-flight confirmation dialog. Real volume is usually lower
      *  (checks skip parameters that don't match their heuristics, and stop at the request budget). */
     public static int estimateRequests(List<HttpRequestResponse> endpoints, List<ScanCheck> checks) {
@@ -71,21 +101,28 @@ public final class ActiveScanEngine {
         current = rs;
         PolicyGate gate = new PolicyGate(settings, policy, approvals, audit);
         BiConsumer<EventType, String> emit = (t, s) -> { try { listener.event(t, s); } catch (RuntimeException ignored) { } };
+
+        // Collapse near-duplicate endpoints (same page, volatile token) before scanning, so the budget is spent
+        // on distinct surfaces rather than dozens of re-tests of the same path.
+        int rawCount = endpoints.size();
+        endpoints = dedupe(endpoints, settings.scanSkipParamSet());
+        int collapsed = rawCount - endpoints.size();
         emit.accept(EventType.START, endpoints.size() + " endpoint(s), " + checks.size() + " check(s)"
-                + (allowNetwork ? "" : " (passive only)"));
+                + (allowNetwork ? "" : " (passive only)")
+                + (collapsed > 0 ? " — " + collapsed + " duplicate endpoint(s) collapsed" : ""));
 
         Set<String> hostsDone = new HashSet<>();
         int total = endpoints.size(), i = 0;
         for (HttpRequestResponse ep : endpoints) {
             i++;
-            if (rs.cancelled) break;
+            if (rs.cancelled || rs.budgetHit) break;
             if (!api.scope().isInScope(ep.request().url())) { emit.accept(EventType.SKIP, ep.request().url() + " (out of scope)"); continue; }
             emit.accept(EventType.ENDPOINT, "[" + i + "/" + total + "] " + ep.request().method() + " " + ep.request().url());
             String host = ep.httpService().toString();
             boolean firstForHost = hostsDone.add(host);
 
             for (ScanCheck c : checks) {
-                if (rs.cancelled) break;
+                if (rs.cancelled || rs.budgetHit) break;
                 if (c.perHost() && !firstForHost) continue;
                 if (!allowNetwork && !c.passiveOnly()) continue;
                 CheckContext ctx = new CheckContext(api, settings, evidence, throttle, rs, gate, s -> emit.accept(EventType.CHECK, s));
@@ -104,6 +141,8 @@ public final class ActiveScanEngine {
             }
         }
         emit.accept(EventType.DONE, rs.cancelled ? "Cancelled. " + rs.requestsSent.get() + " request(s) sent."
+                : rs.budgetHit ? "Stopped: per-run request budget reached (" + settings.maxRequestsPerRun() + "/run). Raise "
+                        + "'Max requests per run' in Settings, or scan fewer endpoints. " + rs.requestsSent.get() + " request(s) sent."
                 : "Scan complete. " + rs.requestsSent.get() + " request(s) sent.");
         current = null;
     }

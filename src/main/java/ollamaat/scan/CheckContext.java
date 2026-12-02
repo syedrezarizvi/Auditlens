@@ -34,7 +34,9 @@ public final class CheckContext {
 
     public void log(String s) { if (log != null) log.accept(s); }
 
-    public boolean cancelled() { return runState.cancelled; }
+    /** True when a check's loops should stop: the user cancelled, or the per-run request budget is exhausted
+     *  (every further probe would be blocked anyway, so there is no point continuing). */
+    public boolean cancelled() { return runState.cancelled || runState.budgetHit; }
 
     /** Outcome of one probe attempt: rr is null if policy blocked/denied it or it errored (see denyReason). */
     public record Probe(HttpRequestResponse rr, long elapsedMs, String denyReason) {
@@ -49,7 +51,16 @@ public final class CheckContext {
         PolicyGate.Outcome o = gate.check(TOOL, a, runState);
         if (!o.allowed) {
             String reason = ("policy".equals(o.decidedBy) ? "blocked: " : "denied: ") + o.message;
-            log.accept(reason + " — " + summary);
+            boolean budget = o.message != null && o.message.contains("request budget");
+            if (budget) {
+                runState.budgetHit = true;
+                // Log the budget message a single time for the whole run, not once per blocked probe.
+                if (runState.firstBudgetBlock())
+                    log.accept("request budget reached — stopping scan. Raise 'Max requests per run' in Settings, "
+                            + "or scan fewer endpoints. (" + o.message + ")");
+            } else {
+                log.accept(reason + " — " + summary);
+            }
             return new Probe(null, 0, reason);
         }
         runState.requestsSent.incrementAndGet();

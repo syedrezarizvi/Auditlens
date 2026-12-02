@@ -27,7 +27,7 @@ public final class ReflectedXssCheck implements ScanCheck {
         List<ScanFinding> out = new ArrayList<>();
         if (!baseline.hasResponse()) return out;
 
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
             String marker = Signatures.marker();
             String probe = "<" + marker + ">";

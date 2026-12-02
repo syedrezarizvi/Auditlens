@@ -34,7 +34,7 @@ public final class SqlInjectionCheck implements ScanCheck {
         int baseStatus = baseline.response().statusCode();
         String baseBody = baseline.response().bodyToString();
 
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
 
             // ---- Signal 1: error-based (single quote) ----

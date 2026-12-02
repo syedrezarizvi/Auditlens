@@ -47,7 +47,7 @@ public final class SstiCheck implements ScanCheck {
         // If the product already appears in the baseline, we can't distinguish evaluation from pre-existing content.
         if (baseline.response().bodyToString().contains(PRODUCT)) return out;
 
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
             for (String tpl : TEMPLATES) {
                 if (ctx.cancelled()) break;

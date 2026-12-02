@@ -44,7 +44,7 @@ public final class TimeBasedSqlInjectionCheck implements ScanCheck {
         List<ScanFinding> out = new ArrayList<>();
         if (!baseline.hasResponse()) return out;
 
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
 
             // Guard 1: establish this endpoint's normal latency with the original value.

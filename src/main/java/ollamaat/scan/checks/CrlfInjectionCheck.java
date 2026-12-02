@@ -35,7 +35,7 @@ public final class CrlfInjectionCheck implements ScanCheck {
         List<ScanFinding> out = new ArrayList<>();
         if (!baseline.hasResponse()) return out;
 
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
             if (!Signatures.REDIRECT_PARAM.matcher(p.name()).find()) continue;
 

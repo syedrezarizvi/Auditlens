@@ -5,22 +5,33 @@ import burp.api.montoya.http.message.params.HttpParameter;
 import burp.api.montoya.http.message.params.HttpParameterType;
 import burp.api.montoya.http.message.params.ParsedHttpParameter;
 import burp.api.montoya.http.message.requests.HttpRequest;
+import ollamaat.scan.CheckContext;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /** Shared helpers for mutating URL/body (form) parameters. JSON/XML bodies are intentionally not mutated here
  *  (structured injection into them is better done by the agent via replay_request / the relevant skill). */
 public final class ParamUtil {
     private ParamUtil() {}
 
-    public static List<ParsedHttpParameter> mutable(HttpRequestResponse baseline) {
+    /** The URL/body parameters worth probing, with framework/tracking names (the Settings skip-list, e.g. a
+     *  Next.js {@code _rsc} prefetch token or {@code utm_*}) removed — they are never real injection points and
+     *  only waste the per-run request budget. */
+    public static List<ParsedHttpParameter> mutable(HttpRequestResponse baseline, CheckContext ctx) {
+        return mutable(baseline, ctx.settings.scanSkipParamSet());
+    }
+
+    public static List<ParsedHttpParameter> mutable(HttpRequestResponse baseline, Set<String> skip) {
         List<ParsedHttpParameter> out = new ArrayList<>();
         // A blank-valued parameter (e.g. ?query= or an empty form field) is still a real injection point, so it is
         // tested too — the probe payload simply replaces the empty value. Skipping these was missing obvious XSS/SQLi.
         for (ParsedHttpParameter p : baseline.request().parameters())
             if (p.type() == HttpParameterType.URL || p.type() == HttpParameterType.BODY)
-                out.add(p);
+                if (!skip.contains(p.name().toLowerCase(Locale.ROOT)))
+                    out.add(p);
         return out;
     }
 

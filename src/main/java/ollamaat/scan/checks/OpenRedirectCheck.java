@@ -21,7 +21,7 @@ public final class OpenRedirectCheck implements ScanCheck {
 
     public List<ScanFinding> run(HttpRequestResponse baseline, CheckContext ctx) {
         List<ScanFinding> out = new ArrayList<>();
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
             if (!Signatures.REDIRECT_PARAM.matcher(p.name()).find()) continue;
             HttpRequest req = ParamUtil.withValue(baseline, p, TARGET);

@@ -68,6 +68,23 @@ public final class Settings {
     public void blockedPatterns(String v) { put("blocked", v.replace("\n", "\\n")); }
     public String skillsDir() { return s("skillsDir", ""); }
     public void skillsDir(String v) { put("skillsDir", v); }
+
+    /** Default framework/tracking parameter names that are never real injection points — skipped by active-scan
+     *  checks and ignored when de-duplicating endpoints, so a Next.js site's `_rsc` prefetch tokens (and the like)
+     *  don't burn the per-run request budget. Comma- or whitespace-separated; editable in Settings. */
+    public static final String DEFAULT_SKIP_PARAMS =
+            "_rsc,__nextDataReq,_next,utm_source,utm_medium,utm_campaign,utm_term,utm_content,fbclid,gclid,gclsrc,dclid,mc_cid,mc_eid,_ga";
+    public String scanSkipParams() { return s("scanSkipParams", DEFAULT_SKIP_PARAMS); }
+    public void scanSkipParams(String v) { put("scanSkipParams", v); }
+    /** Lower-cased set of parameter names to skip, parsed from {@link #scanSkipParams()}. */
+    public java.util.Set<String> scanSkipParamSet() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String t : scanSkipParams().split("[,\\s]+")) {
+            String n = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!n.isEmpty()) out.add(n);
+        }
+        return out;
+    }
     public boolean aiPassiveScan() { return parse("passive", false, Boolean::parseBoolean); }
     public void aiPassiveScan(boolean v) { put("passive", v); }
     /** Force the JSON-in-text tool protocol (for models without native tool calling). */

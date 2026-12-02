@@ -111,6 +111,13 @@ public class ScanTest {
         check(est3 == 0, "passive-only check contributes zero to the estimate");
         check(ActiveScanEngine.estimateRequests(List.of(), all) == 0, "no endpoints -> zero estimate");
 
+        System.out.println("ActiveScanEngine: endpoint de-duplication");
+        List<HttpRequestResponse> dupes = List.of(endpoint("a.test", "https://a.test/1"), endpoint("a.test", "https://a.test/1"),
+                endpoint("a.test", "https://a.test/2"), endpoint("b.test", "https://b.test/1"));
+        List<HttpRequestResponse> dd = ActiveScanEngine.dedupe(dupes, Set.of());
+        check(dd.size() == 3, "identical endpoints collapse (4 -> 3): " + dd.size());
+        check(ActiveScanEngine.dedupe(List.of(), Set.of()).isEmpty(), "dedupe of empty list is empty");
+
         System.out.println("HtmlReport: structure, sorting and escaping");
         Memory.Finding high = new Memory.Finding(1000, 1, "SQLi in id param", "HIGH", "FIRM", "https://app.test/a?id=1",
                 "detail text", "use prepared statements", List.of("p1", "a2"), true);

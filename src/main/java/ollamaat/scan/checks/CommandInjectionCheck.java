@@ -24,7 +24,7 @@ public final class CommandInjectionCheck implements ScanCheck {
 
     public List<ScanFinding> run(HttpRequestResponse baseline, CheckContext ctx) {
         List<ScanFinding> out = new ArrayList<>();
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
             if (!Signatures.COMMAND_PARAM.matcher(p.name()).find()) continue;
             for (String sep : SEPARATORS) {

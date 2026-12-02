@@ -26,7 +26,7 @@ public final class PathTraversalCheck implements ScanCheck {
         String baseBody = baseline.response().bodyToString();
         int baseStatus = baseline.response().statusCode();
 
-        for (ParsedHttpParameter p : ParamUtil.mutable(baseline)) {
+        for (ParsedHttpParameter p : ParamUtil.mutable(baseline, ctx)) {
             if (ctx.cancelled()) break;
             if (!Signatures.FILE_PARAM.matcher(p.name()).find()) continue;
             String probeValue = "../../../../../../" + p.value();

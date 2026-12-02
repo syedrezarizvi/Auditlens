@@ -25,6 +25,7 @@ public final class SettingsPanel extends JPanel {
     private final JSpinner maxReq = new JSpinner(new SpinnerNumberModel(150, 1, 5000, 10));
     private final JSpinner rps = new JSpinner(new SpinnerNumberModel(4.0, 0.1, 50.0, 0.5));
     private final JTextArea blocked = new JTextArea(4, 32);
+    private final JTextField skipParams = new JTextField(32);
     private final JCheckBox passive = new JCheckBox("AI passive scan of in-scope responses (uses your local model during scans)");
     private final JCheckBox jsonMode = new JCheckBox("Force JSON tool protocol (for models without native tool calling)");
     private final JCheckBox remote = new JCheckBox("Allow non-loopback Ollama host (engagement data leaves this machine)");
@@ -58,6 +59,7 @@ public final class SettingsPanel extends JPanel {
         add(form, g, row, "Max requests per run", maxReq);
         add(form, g, row, "Requests per second", rps);
         add(form, g, row, "Hard-blocked URL regexes (one per line)", new JScrollPane(blocked));
+        add(form, g, row, "Skip these parameter names in active scan (comma-separated)", skipParams);
         add(form, g, row, "Custom skills folder (*.md)", skillsDir);
         for (JCheckBox c : new JCheckBox[]{passive, jsonMode, remote, redact}) {
             g.gridx = 0; g.gridy = row[0]++; g.gridwidth = 2;
@@ -102,6 +104,7 @@ public final class SettingsPanel extends JPanel {
         maxReq.setValue(s.maxRequestsPerRun());
         rps.setValue(s.requestsPerSecond());
         blocked.setText(s.blockedPatterns());
+        skipParams.setText(s.scanSkipParams());
         skillsDir.setText(s.skillsDir());
         passive.setSelected(s.aiPassiveScan());
         jsonMode.setSelected(s.forceJsonMode());
@@ -126,6 +129,7 @@ public final class SettingsPanel extends JPanel {
         s.maxRequestsPerRun(((Number) maxReq.getValue()).intValue());
         s.requestsPerSecond(((Number) rps.getValue()).doubleValue());
         s.blockedPatterns(blocked.getText());
+        s.scanSkipParams(skipParams.getText());
         s.skillsDir(skillsDir.getText().trim());
         s.aiPassiveScan(passive.isSelected());
         s.forceJsonMode(jsonMode.isSelected());

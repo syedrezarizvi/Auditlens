@@ -116,7 +116,8 @@ public final class Engine {
     public List<ScanCheck> scanChecks() { return ActiveScanEngine.allChecks(); }
 
     public int estimateScanRequests(List<HttpRequestResponse> endpoints, List<ScanCheck> checks) {
-        return ActiveScanEngine.estimateRequests(endpoints, checks);
+        // Estimate against the de-duplicated endpoint set the scan will actually run, so the pre-flight count matches.
+        return ActiveScanEngine.estimateRequests(ActiveScanEngine.dedupe(endpoints, settings.scanSkipParamSet()), checks);
     }
 
     /** Starts a deterministic active scan on a background thread. Returns false if a run is already active. */
