@@ -35,9 +35,10 @@ public final class ActiveScanEngine {
     private volatile RunState current;
 
     public static List<ScanCheck> allChecks() {
-        return List.of(new PassiveAnalysisCheck(), new ReflectedXssCheck(), new SqlInjectionCheck(), new PathTraversalCheck(),
-                new OpenRedirectCheck(), new CommandInjectionCheck(), new CorsMisconfigCheck(), new InsecureHttpMethodsCheck(),
-                new SensitiveFilesCheck());
+        return List.of(new PassiveAnalysisCheck(), new ReflectedXssCheck(), new SqlInjectionCheck(),
+                new TimeBasedSqlInjectionCheck(), new SstiCheck(), new PathTraversalCheck(), new OpenRedirectCheck(),
+                new CommandInjectionCheck(), new CrlfInjectionCheck(), new CorsMisconfigCheck(),
+                new InsecureHttpMethodsCheck(), new SensitiveFilesCheck(), new GraphqlIntrospectionCheck());
     }
 
     public ActiveScanEngine(MontoyaApi api, Settings settings, Evidence evidence, Policy policy, Approvals approvals,
@@ -54,7 +55,8 @@ public final class ActiveScanEngine {
         int perEndpointActive = 0, perHostActive = 0;
         for (ScanCheck c : checks) {
             if (c.passiveOnly()) continue;
-            if (c.perHost()) perHostActive += (c instanceof SensitiveFilesCheck ? 1 + Signatures.SENSITIVE_PATHS.size() : 2);
+            if (c.perHost()) perHostActive += (c instanceof SensitiveFilesCheck ? 1 + Signatures.SENSITIVE_PATHS.size()
+                    : c instanceof GraphqlIntrospectionCheck ? GraphqlIntrospectionCheck.PATHS.size() : 2);
             else perEndpointActive += 3; // rough average: most endpoints have 1-3 matching parameters per check
         }
         Set<String> hosts = new HashSet<>();

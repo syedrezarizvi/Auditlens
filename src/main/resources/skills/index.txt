@@ -44,3 +44,8 @@ ssrf-cloud-escalation.md
 csrf-testing.md
 mfa-bypass-testing.md
 web-cache-deception.md
+waf-detection-evasion.md
+xss-advanced-contexts.md
+second-order-injection.md
+http-parameter-pollution.md
+known-vuln-fingerprinting.md

@@ -91,11 +91,12 @@ public class ScanTest {
         Set<String> ids = new HashSet<>();
         for (ScanCheck c : all) ids.add(c.id());
         check(ids.size() == all.size(), "no duplicate check ids");
-        for (String id : List.of("reflected-xss", "sql-injection", "path-traversal", "open-redirect", "command-injection",
-                "cors-misconfig", "http-methods", "sensitive-files", "passive-analysis"))
+        for (String id : List.of("reflected-xss", "sql-injection", "sql-injection-time", "ssti", "path-traversal",
+                "open-redirect", "command-injection", "crlf-injection", "cors-misconfig", "http-methods",
+                "sensitive-files", "passive-analysis", "graphql-introspection"))
             check(ids.contains(id), "catalogue includes " + id);
         check(all.stream().filter(ScanCheck::passiveOnly).count() == 1, "exactly one passive-only check");
-        check(all.stream().filter(ScanCheck::perHost).count() == 2, "exactly two per-host checks (methods, sensitive-files)");
+        check(all.stream().filter(ScanCheck::perHost).count() == 3, "exactly three per-host checks (methods, sensitive-files, graphql)");
 
         System.out.println("ActiveScanEngine: request estimate");
         List<HttpRequestResponse> eps = List.of(endpoint("a.test", "https://a.test/1"), endpoint("a.test", "https://a.test/2"), endpoint("b.test", "https://b.test/1"));

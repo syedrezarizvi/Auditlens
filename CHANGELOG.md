@@ -6,6 +6,13 @@ grouped by the development build they shipped in (`patched-vN`). The newest buil
 ## Unreleased — build 23
 
 ### Added
+- **Four advanced active-scan checks (more accurate, wider coverage).** The deterministic scanner gains vulnerability classes a basic scanner misses, each with false-positive guards:
+  - **Time-based blind SQL injection** (`sql-injection-time`) — catches injection with no DB error and no boolean difference. Measures a per-parameter control latency, skips noisy endpoints, injects a conditional `sleep`, and **re-sends to confirm** the delay is reproducible before reporting (FIRM). Payloads only make the database wait; they read and change nothing.
+  - **Server-side template injection** (`ssti`) — injects a harmless arithmetic expression in the common engine delimiters (`{{ }}`, `${ }`, `#{ }`, `<%= %>`, `*{ }`, `@( )`) and reports only when the server returns the evaluated product while the literal expression is absent (so plain reflection is not mistaken for evaluation).
+  - **CRLF / HTTP response-header injection** (`crlf-injection`) — on redirect/URL-like parameters, injects CRLF + a benign marker header and reports only when it comes back as a real, parsed response header (not merely echoed in the body).
+  - **GraphQL introspection exposure** (`graphql-introspection`, once per host) — POSTs a minimal introspection query to the common GraphQL paths and flags a server that returns its full schema.
+- **Five advanced methodology skills** (now 51 built-in): `waf-detection-evasion` (so a blocked probe isn't mistaken for a safe parameter), `xss-advanced-contexts` (context-aware XSS exploitability), `second-order-injection` (stored/second-order injection across a store-then-render pair), `http-parameter-pollution` (duplicate/conflicting parameter resolution and filter bypass), and `known-vuln-fingerprinting` (product/version to known-CVE-class mapping). All are non-destructive and hand exploitation to the human tester via `send_to_repeater`.
+
 - **10 expert red-team methodology skills.** The agent's skill library grows from 36 to 46 built-in skills, adding attacker-mindset methodology: `attack-chaining-impact` (combine findings into end-to-end attack paths and re-rate impact), `account-takeover-flows`, `privilege-escalation`, `api-bola-bfla`, `oauth-oidc-saml`, `mfa-bypass-testing`, `csrf-testing`, `ssrf-cloud-escalation`, `secrets-credential-hunting` and `web-cache-deception`. All are non-destructive: they confirm weaknesses and hand exploitation off to the human tester (`send_to_repeater`), never hijack real accounts, dump data or exfiltrate live credentials.
 
 ### Added
