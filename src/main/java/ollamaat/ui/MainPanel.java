@@ -1,7 +1,15 @@
 package ollamaat.ui;
 
 import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
+import burp.api.montoya.http.message.params.ParsedHttpParameter;
+import burp.api.montoya.http.message.params.HttpParameterType;
+import burp.api.montoya.ui.editor.EditorOptions;
+import burp.api.montoya.ui.editor.HttpRequestEditor;
+import burp.api.montoya.ui.editor.HttpResponseEditor;
 import ollamaat.Engine;
+import ollamaat.tools.Fmt;
 import ollamaat.Settings;
 import ollamaat.agent.Agent;
 import ollamaat.agent.Approvals;
@@ -19,6 +27,8 @@ import java.nio.file.Files;
 import java.time.Instant;
 import java.util.*;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** The AuditLens suite tab. */
 @SuppressWarnings("serial")
@@ -240,10 +250,22 @@ public final class MainPanel extends JPanel {
         engine.memory.onChange(() -> SwingUtilities.invokeLater(m::fireTableDataChanged));
         JTable table = new JTable(m);
         table.setAutoCreateRowSorter(true);
-        JTextArea detail = new JTextArea();
-        detail.setEditable(false);
-        detail.setLineWrap(true);
-        detail.setWrapStyleWord(true);
+
+        // Detail area for the selected finding: sub-tabs. Request/Response use Burp's native read-only HTTP editors
+        // (syntax highlighting, search, pretty-print); Injection Points highlights the injected value in the request.
+        JTextArea desc = roText(true);
+        JTextArea rem = roText(true);
+        JTextArea inj = roText(false);
+        inj.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        HttpRequestEditor reqEd = engine.api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
+        HttpResponseEditor respEd = engine.api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
+        JTabbedPane detailTabs = new JTabbedPane();
+        detailTabs.addTab("Issue Description", new JScrollPane(desc));
+        detailTabs.addTab("Remediation", new JScrollPane(rem));
+        detailTabs.addTab("Request", reqEd.uiComponent());
+        detailTabs.addTab("Response", respEd.uiComponent());
+        detailTabs.addTab("Injection Points", new JScrollPane(inj));
+
         // The false-positive checkbox belongs to the selected finding. The table reloads after each change and clears
         // the selection, so the handler reselects that row afterwards.
         final Memory.Finding[] shown = {null};
@@ -255,14 +277,23 @@ public final class MainPanel extends JPanel {
             if (r < 0) {
                 shown[0] = null; shownRow[0] = -1;
                 fpBox.setEnabled(false); fpBox.setSelected(false);
+                desc.setText(""); rem.setText(""); inj.setText("");
+                inj.getHighlighter().removeAllHighlights();
+                reqEd.setRequest(HttpRequest.httpRequest()); respEd.setResponse(HttpResponse.httpResponse());
                 return;
             }
             Memory.Finding f = engine.memory.findings().get(table.convertRowIndexToModel(r));
             shown[0] = f; shownRow[0] = table.convertRowIndexToModel(r);
             fpBox.setEnabled(true); fpBox.setSelected(f.falsePositive());
-            detail.setText(f.title() + "\n\nSeverity: " + f.severity() + "   Confidence: " + f.confidence() + "\nURL: " + f.url()
-                    + "\n\n" + f.detail() + (f.remediation().isEmpty() ? "" : "\n\nRemediation:\n" + f.remediation()));
-            detail.setCaretPosition(0);
+            desc.setText("Severity:   " + f.severity() + "\nConfidence: " + f.confidence() + "\nURL:        " + f.url()
+                    + "\n\n" + f.title() + "\n\n" + f.detail());
+            desc.setCaretPosition(0);
+            rem.setText(f.remediation().isEmpty() ? "(No remediation recorded for this finding.)" : f.remediation());
+            rem.setCaretPosition(0);
+            HttpRequestResponse rr = resolveEvidence(f);
+            reqEd.setRequest(rr != null ? rr.request() : HttpRequest.httpRequest());
+            respEd.setResponse(rr != null && rr.hasResponse() ? rr.response() : HttpResponse.httpResponse());
+            populateInjection(f, rr, inj);
         });
         fpBox.addActionListener(e -> {
             Memory.Finding f = shown[0];
@@ -278,7 +309,7 @@ public final class MainPanel extends JPanel {
             });
         });
         JPanel detailPanel = new JPanel(new BorderLayout());
-        detailPanel.add(new JScrollPane(detail), BorderLayout.CENTER);
+        detailPanel.add(detailTabs, BorderLayout.CENTER);
         detailPanel.add(fpBox, BorderLayout.SOUTH);
         JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(table), detailPanel);
         sp.setResizeWeight(0.5);
@@ -342,29 +373,15 @@ public final class MainPanel extends JPanel {
             fpAnalyze.setEnabled(false);
             reviewActive.set(true);
             findingsStatus.setText("AI false-positive analysis starting…");
-            boolean ok = engine.startFalsePositiveAnalysis(burpOnly, true, new Engine.ReviewListener() {
-                int seen = 0, fps = 0;
-                public void event(String tag, String text) {
-                    if (tag.equals("REVIEW")) seen++;
-                    if (tag.equals("FOUND")) fps++;
-                    final int s2 = seen, f2 = fps;
-                    SwingUtilities.invokeLater(() -> {
-                        switch (tag) {
-                            case "START" -> findingsStatus.setText("AI triage: " + text);
-                            case "REVIEW" -> findingsStatus.setText("AI triage: analyzing " + s2 + " … (" + f2 + " false positive(s) so far)");
-                            case "DONE" -> findingsStatus.setText("AI triage: " + text);
-                            case "ERROR" -> findingsStatus.setText("AI triage error: " + text);
-                            default -> {}
-                        }
-                        m.fireTableDataChanged();
-                    });
-                }
-                public void done(int analyzed, int fp) {
-                    reviewActive.set(false);
-                    SwingUtilities.invokeLater(() -> { fpAnalyze.setEnabled(true); m.fireTableDataChanged(); });
-                }
-            }, null);
-            if (!ok) { reviewActive.set(false); fpAnalyze.setEnabled(true); findingsStatus.setText("Busy: an agent run, scan or review is already in progress."); }
+            ProgressWindow pw = newProgress("AI false-positive analysis");
+            pw.append("Analyzing " + (burpOnly ? "imported Burp issues" : "all findings") + " with the local model (no new requests are sent).");
+            boolean ok = engine.startFalsePositiveAnalysis(burpOnly, true,
+                    triageListener(pw, () -> { fpAnalyze.setEnabled(true); m.fireTableDataChanged(); }), null);
+            if (!ok) {
+                reviewActive.set(false); fpAnalyze.setEnabled(true);
+                pw.finish("Could not start: an agent run, scan or review is already in progress.");
+                findingsStatus.setText("Busy: an agent run, scan or review is already in progress.");
+            }
         });
 
         JButton aiReview = new JButton("Review proxy history (AI)");
@@ -440,6 +457,78 @@ public final class MainPanel extends JPanel {
         return p;
     }
 
+    // ------------------------------------------------------------------ finding detail helpers
+    private static JTextArea roText(boolean wrap) {
+        JTextArea t = new JTextArea();
+        t.setEditable(false);
+        t.setLineWrap(wrap);
+        t.setWrapStyleWord(wrap);
+        return t;
+    }
+
+    /** The captured request/response behind a finding: its first evidence ref that resolves to this host. */
+    private HttpRequestResponse resolveEvidence(Memory.Finding f) {
+        for (String ref : f.evidence()) {
+            HttpRequestResponse rr = engine.evidence.forFinding(ref, java.util.List.of(f.url()));
+            if (rr != null) return rr;
+        }
+        return null;
+    }
+
+    // "...via 'query'" / "...parameter 'id'" — how the scan checks name the injected parameter in title/detail.
+    private static final Pattern PARAM_IN_TEXT = Pattern.compile("(?:via|parameter)\\s+['\"]([^'\"]+)['\"]");
+
+    private static String extractParam(Memory.Finding f) {
+        Matcher m = PARAM_IN_TEXT.matcher(f.title() == null ? "" : f.title());
+        if (m.find()) return m.group(1);
+        m = PARAM_IN_TEXT.matcher(f.detail() == null ? "" : f.detail());
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** Fill the Injection Points tab: name the injected parameter, show the payload it carried, and highlight that
+     *  value inside the captured request so the tester sees exactly what was sent and where. */
+    private void populateInjection(Memory.Finding f, HttpRequestResponse rr, JTextArea area) {
+        area.getHighlighter().removeAllHighlights();
+        String param = extractParam(f);
+        if (rr == null) {
+            area.setText(param == null
+                    ? "No injection parameter is recorded for this finding (e.g. an imported Burp issue or a passive\n"
+                      + "finding), and no request was captured to show here. See the Issue Description tab."
+                    : "Injection parameter: " + param + "\n\nNo captured request is available for this finding to highlight it in.");
+            area.setCaretPosition(0);
+            return;
+        }
+        String value = null, type = null;
+        if (param != null) {
+            for (ParsedHttpParameter p : rr.request().parameters())
+                if ((p.type() == HttpParameterType.URL || p.type() == HttpParameterType.BODY) && p.name().equalsIgnoreCase(param)) {
+                    value = p.value(); type = p.type().name(); break;
+                }
+        }
+        StringBuilder head = new StringBuilder();
+        if (param == null)
+            head.append("No specific injection parameter was identified from this finding's text.\n")
+                .append("The full captured request is shown below.\n");
+        else {
+            head.append("Injection parameter: ").append(param).append(type == null ? "" : "  (" + type + ")").append('\n');
+            head.append("Payload (as sent):   ").append(value == null ? "(not found in the captured request)" : value).append('\n');
+            head.append("The injected value is highlighted in the request below.\n");
+        }
+        head.append("------------------------------------------------------------------------\n");
+        String raw = Fmt.request(rr.request(), 100_000, false);
+        area.setText(head + raw);
+        area.setCaretPosition(0);
+        if (param != null) {
+            int base = head.length();
+            try {
+                Matcher mm = Pattern.compile(Pattern.quote(param) + "=([^&\\s\\r\\n]*)").matcher(raw);
+                var painter = new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 221, 120));
+                while (mm.find())
+                    if (mm.end(1) > mm.start(1)) area.getHighlighter().addHighlight(base + mm.start(1), base + mm.end(1), painter);
+            } catch (Exception ignored) { /* highlight is best-effort */ }
+        }
+    }
+
     // ------------------------------------------------------------------ manual analysis and Burp issue hand-off
     private java.util.List<Memory.Finding> selectedFindings(JTable table) {
         java.util.List<Memory.Finding> out = new ArrayList<>();
@@ -467,8 +556,11 @@ public final class MainPanel extends JPanel {
         if (sel.isEmpty()) { findingsStatus.setText("Select one or more findings first."); return; }
         reviewActive.set(true);
         findingsStatus.setText("AI false-positive check starting…");
-        if (!engine.triageFindings(sel, triageListener(), null)) {
+        ProgressWindow pw = newProgress("Triage selected (AI)");
+        pw.append(sel.size() + " finding(s) selected for AI false-positive triage.");
+        if (!engine.triageFindings(sel, triageListener(pw), null)) {
             reviewActive.set(false);
+            pw.finish("Could not start: an agent run, scan or review is already in progress, or no model is selected.");
             findingsStatus.setText("Busy: an agent run, scan or review is already in progress, or no model is selected.");
         }
     }
@@ -494,13 +586,28 @@ public final class MainPanel extends JPanel {
         SwingUtilities.invokeLater(() -> tabs.setSelectedIndex(tabs.indexOfTab("Findings")));
         reviewActive.set(true);
         findingsStatus.setText("Sent " + issues.size() + " Burp issue(s) to AuditLens for AI analysis…");
-        if (!engine.analyzeIssues(issues, triageListener(), null)) {
+        ProgressWindow pw = newProgress("AI analysis of Burp issues");
+        pw.append("Analyzing " + issues.size() + " Burp issue(s) sent from Burp.");
+        if (!engine.analyzeIssues(issues, triageListener(pw), null)) {
             reviewActive.set(false);
+            pw.finish("Could not start: a run is already in progress, or no model is selected.");
             findingsStatus.setText("Busy: an agent run, scan or review is already in progress, or no model is selected.");
         }
     }
 
-    private Engine.ReviewListener triageListener() {
+    /** A new, visible progress window registered to close on unload. */
+    private ProgressWindow newProgress(String title) {
+        ProgressWindow pw = new ProgressWindow(title);
+        engine.onUnload(pw::dispose);
+        pw.open(this);
+        return pw;
+    }
+
+    private Engine.ReviewListener triageListener(ProgressWindow pw) { return triageListener(pw, null); }
+
+    /** Triage progress -> the Findings status line and (if given) a {@link ProgressWindow} log. onDone runs on the
+     *  EDT when the task finishes (e.g. to re-enable a button). */
+    private Engine.ReviewListener triageListener(ProgressWindow pw, Runnable onDone) {
         return new Engine.ReviewListener() {
             int seen = 0, fps = 0;
             public void event(String tag, String text) {
@@ -509,15 +616,24 @@ public final class MainPanel extends JPanel {
                 final int s2 = seen, f2 = fps;
                 SwingUtilities.invokeLater(() -> {
                     switch (tag) {
-                        case "START" -> findingsStatus.setText("AI triage: " + text);
-                        case "REVIEW" -> findingsStatus.setText("AI triage: analyzing " + s2 + " … (" + f2 + " false positive(s) so far)");
-                        case "DONE" -> findingsStatus.setText("AI triage: " + text);
-                        case "ERROR" -> findingsStatus.setText("AI triage error: " + text);
+                        case "START" -> { findingsStatus.setText("AI triage: " + text); if (pw != null) pw.append("Started: " + text); }
+                        case "REVIEW" -> {
+                            String msg = "analyzing " + s2 + " … (" + f2 + " false positive(s) so far)";
+                            findingsStatus.setText("AI triage: " + msg);
+                            if (pw != null) { pw.status(msg); pw.append("Reviewed #" + s2 + ": " + text); }
+                        }
+                        case "FOUND" -> { if (pw != null) pw.append("Flagged false positive: " + text); }
+                        case "DONE" -> { findingsStatus.setText("AI triage: " + text); if (pw != null) pw.finish(text); }
+                        case "ERROR" -> { findingsStatus.setText("AI triage error: " + text); if (pw != null) pw.append("ERROR: " + text); }
                         default -> { }
                     }
                 });
             }
-            public void done(int analyzed, int fp) { reviewActive.set(false); }
+            public void done(int analyzed, int fp) {
+                reviewActive.set(false);
+                if (pw != null) pw.finish("Done — analyzed " + analyzed + ", flagged " + fp + " false positive(s).");
+                if (onDone != null) SwingUtilities.invokeLater(onDone);
+            }
         };
     }
 
